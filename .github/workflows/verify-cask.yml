@@ -1,0 +1,46 @@
+name: Verify Homebrew installation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Casks/**"
+      - ".github/workflows/verify-cask.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    env:
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - name: Install and verify the notarized application
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          appdir="$RUNNER_TEMP/acr-cask-apps"
+          mkdir -p "$appdir"
+          brew tap theankitgaurav/api-client-reborn
+          test "$(git -C "$(brew --repository theankitgaurav/api-client-reborn)" rev-parse HEAD)" = "$GITHUB_SHA"
+          brew install --cask --appdir="$appdir" theankitgaurav/api-client-reborn/api-client-reborn
+          app="$appdir/API Client Reborn.app"
+          test -d "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/api_client_reborn")" = "$EXPECTED_ARCH"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
